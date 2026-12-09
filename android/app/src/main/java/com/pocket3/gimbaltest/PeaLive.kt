@@ -151,7 +151,7 @@ object PeaLive {
             } catch (_: InterruptedException) {
                 break
             } catch (t: Throwable) {
-                status = "COUPÉ – nouvel essai"
+                status = "COUPÉ (${t.javaClass.simpleName}: ${t.message}) via ${if (cellular != null) "5G" else "réseau par défaut"}"
                 log("LIVE: erreur (${t.javaClass.simpleName}: ${t.message}); nouvel essai dans 2 s")
             } finally {
                 runCatching { transcoder?.release() }

@@ -331,7 +331,7 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                 }
 
                 if (decoder.isConfigured && fedToDecoder > 0 &&
-                    System.nanoTime() - lastOutputNs > 1_500_000_000L
+                    System.nanoTime() - lastOutputNs > 700_000_000L
                 ) {
                     log("Video watchdog: no decoded picture for 1.5 s; flushing codec")
                     decoder.flush()
@@ -567,7 +567,9 @@ private class HardwareAvcDecoder(private val log: (String) -> Unit) {
         while (true) {
             val outputIndex = codec.dequeueOutputBuffer(info, 0)
             if (outputIndex >= 0) {
-                codec.releaseOutputBuffer(outputIndex, true)
+                // PEA: render "now" with an explicit timestamp. The live encoder path renders this
+                // way and never stalls, while the implicit-timestamp render froze the preview.
+                codec.releaseOutputBuffer(outputIndex, System.nanoTime())
                 output++
             } else if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED ||
                 outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED

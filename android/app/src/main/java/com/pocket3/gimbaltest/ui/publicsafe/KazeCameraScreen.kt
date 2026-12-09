@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -260,8 +262,9 @@ fun KazeCameraScreen(
                     else Modifier.align(Alignment.BottomCenter).padding(bottom = 66.dp),
                 )
                 PeaLiveButton(
-                    modifier = if (landscape) Modifier.align(Alignment.CenterEnd).offset(y = (-96).dp)
-                    else Modifier.align(Alignment.BottomCenter).padding(bottom = 66.dp).offset(x = (-100).dp),
+                    // PEA: top-left, above the picture, far from the joystick so a pan never cuts the live.
+                    modifier = if (landscape) Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 56.dp)
+                    else Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 84.dp),
                 )
                 CameraBottomControlBar(
                     state,
@@ -438,6 +441,13 @@ private fun fittedVideoModifier(width: Dp, height: Dp, aspect: Float, fill: Bool
             kotlinx.coroutines.delay(500)
         }
     }
+    var stopHint by remember { mutableStateOf(false) }
+    LaunchedEffect(stopHint) {
+        if (stopHint) {
+            kotlinx.coroutines.delay(2500)
+            stopHint = false
+        }
+    }
     val onAir = running && status == "EN DIRECT"
     val background = when {
         onAir -> Color(0xFFFF0000)
@@ -449,17 +459,28 @@ private fun fittedVideoModifier(width: Dp, height: Dp, aspect: Float, fill: Bool
         Box(
             Modifier.size(width = 76.dp, height = 56.dp).clip(shape).background(background)
                 .border(2.5.dp, Color.White, shape)
-                .clickable {
-                    if (com.pocket3.gimbaltest.PeaLive.isRunning) {
-                        com.pocket3.gimbaltest.PeaLive.stop()
-                    } else {
-                        val prefs = context.getSharedPreferences("pea", android.content.Context.MODE_PRIVATE)
-                        val url = prefs.getString("rtmp_url", com.pocket3.gimbaltest.PeaLive.DEFAULT_URL)
-                            ?: com.pocket3.gimbaltest.PeaLive.DEFAULT_URL
-                        com.pocket3.gimbaltest.PeaLive.start(context, url)
-                    }
-                    running = com.pocket3.gimbaltest.PeaLive.isRunning
-                    status = com.pocket3.gimbaltest.PeaLive.status
+                .pointerInput(Unit) {
+                    // Tap starts the live. Stopping needs a LONG press so it can't be cut by accident.
+                    detectTapGestures(
+                        onTap = {
+                            if (com.pocket3.gimbaltest.PeaLive.isRunning) {
+                                stopHint = true
+                            } else {
+                                val prefs = context.getSharedPreferences("pea", android.content.Context.MODE_PRIVATE)
+                                val url = prefs.getString("rtmp_url", com.pocket3.gimbaltest.PeaLive.DEFAULT_URL)
+                                    ?: com.pocket3.gimbaltest.PeaLive.DEFAULT_URL
+                                com.pocket3.gimbaltest.PeaLive.start(context, url)
+                            }
+                            running = com.pocket3.gimbaltest.PeaLive.isRunning
+                            status = com.pocket3.gimbaltest.PeaLive.status
+                        },
+                        onLongPress = {
+                            if (com.pocket3.gimbaltest.PeaLive.isRunning) com.pocket3.gimbaltest.PeaLive.stop()
+                            stopHint = false
+                            running = com.pocket3.gimbaltest.PeaLive.isRunning
+                            status = com.pocket3.gimbaltest.PeaLive.status
+                        },
+                    )
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -475,10 +496,12 @@ private fun fittedVideoModifier(width: Dp, height: Dp, aspect: Float, fill: Bool
         }
         Text(
             when {
+                stopHint -> "APPUI LONG\nPOUR COUPER"
                 onAir -> "EN DIRECT"
                 running -> "CONNEXION…"
                 else -> "LIVE"
             },
+            textAlign = TextAlign.Center,
             fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
             modifier = Modifier.padding(top = 3.dp),
         )

@@ -128,6 +128,10 @@ class DumlTransport(
                 .getOrElse { DatagramSocket() }
         } else DatagramSocket()
         sock.soTimeout = 200
+        // PEA: large kernel receive buffer so bursts of live-view packets are not dropped
+        // while the pump thread is busy sending gimbal commands.
+        runCatching { sock.receiveBufferSize = 8 * 1024 * 1024 }
+        log("datalink: udp receive buffer = ${runCatching { sock.receiveBufferSize }.getOrDefault(-1)} bytes")
         sessionId = Random.nextInt(0x1000, 0xFFFE)
         // Fresh base per connect, 8-aligned — see [baseSeq]. camChannel starts here because until the
         // peer says otherwise, the only sequence space either side knows about is the one we proposed.

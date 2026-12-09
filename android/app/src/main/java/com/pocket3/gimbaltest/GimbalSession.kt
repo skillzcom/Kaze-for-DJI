@@ -779,7 +779,12 @@ class GimbalSession(private val log: (String) -> Unit) {
             if (d.size >= 7) {
                 val pktType = d[6].toInt() and 0xFF
                 inboundPktTypeCounts[pktType]++
-                if (pktType == 0x02) videoOutput.feed(d)
+                if (pktType == 0x02) {
+                    // PEA: video datagrams carry raw media, not DUML commands. Skip the DUML scan
+                    // so the pump keeps up with the live-view bitrate.
+                    videoOutput.feed(d)
+                    continue
+                }
             }
 
             for (frame in DumlFrameScanner.scan(d)) {

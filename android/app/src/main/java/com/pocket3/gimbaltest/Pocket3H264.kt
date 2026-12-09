@@ -194,6 +194,12 @@ object Pocket3AnnexB {
 
 /** Retains SPS/PPS and emits only configured, IDR-synchronized access units. */
 class Pocket3H264Stream {
+    companion object {
+        /** About one second of live view at 30 fps. */
+        private const val MAX_FRAMES_WAITING_FOR_IDR = 30
+    }
+
+    private var skippedWhileWaitingForIdr = 0
     private var sps: ByteArray? = null
     private var pps: ByteArray? = null
     private var waitingForIdr = true
@@ -245,9 +251,16 @@ class Pocket3H264Stream {
         accessUnitCount++
         if (isIdr) idrCount++
         if (waitingForIdr && !isIdr) {
-            return Pocket3H264Result(configuration, null, nals.mapTo(linkedSetOf()) { it.type })
+            // PEA: Pocket 3 uses very long gaps between IDR frames (often > 1 minute). Waiting for
+            // one froze the preview. After a short grace period start decoding anyway: the image
+            // may be grey or smeared for a moment, then cleans itself up.
+            skippedWhileWaitingForIdr++
+            if (skippedWhileWaitingForIdr < MAX_FRAMES_WAITING_FOR_IDR) {
+                return Pocket3H264Result(configuration, null, nals.mapTo(linkedSetOf()) { it.type })
+            }
         }
         waitingForIdr = false
+        skippedWhileWaitingForIdr = 0
         return Pocket3H264Result(
             configuration,
             Pocket3H264AccessUnit(Pocket3AnnexB.encode(sampleNals), isIdr),
@@ -257,6 +270,7 @@ class Pocket3H264Stream {
 
     fun requireIdr() {
         waitingForIdr = true
+        skippedWhileWaitingForIdr = 0
     }
 
     fun currentConfiguration(): Pocket3H264DecoderConfiguration? =
@@ -266,6 +280,7 @@ class Pocket3H264Stream {
         sps = null
         pps = null
         waitingForIdr = true
+        skippedWhileWaitingForIdr = 0
         spsCount = 0
         ppsCount = 0
         idrCount = 0

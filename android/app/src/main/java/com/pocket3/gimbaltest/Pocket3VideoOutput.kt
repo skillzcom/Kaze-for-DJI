@@ -50,7 +50,7 @@ data class Pocket3VideoState(
 /** Bounded media worker and Android MediaCodec coordinator. It never owns a socket. */
 class Pocket3VideoOutput(private val log: (String) -> Unit) {
     companion object {
-        private const val QUEUE_CAPACITY = 128
+        private const val QUEUE_CAPACITY = 4096
     }
 
     private val active = AtomicBoolean(false)
@@ -181,12 +181,12 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                     // for a long time. Retain the access unit and retry it before consuming more
                     // media so the dependency chain remains intact.
                     if (discontinuityPending.compareAndSet(true, false)) {
+                        // PEA: tolerate packet loss. Pocket 3 sends IDR frames very rarely, so
+                        // waiting for one froze the preview for minutes. Keep decoding instead;
+                        // the hardware decoder conceals the damage within a second or two.
                         pendingAccessUnit = null
                         pendingRetryCount = 0
                         reassembler.reset()
-                        h264.requireIdr()
-                        decoder.flush()
-                        decoderResets++
                     } else {
                         val result = decoder.feed(requireNotNull(pendingAccessUnit))
                         decoderOutputFrames += result.outputFrames
@@ -228,12 +228,10 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                 }
                 if (datagram != null) {
                     if (discontinuityPending.compareAndSet(true, false)) {
+                        // PEA: see above; drop only the half-built message, never the GOP.
                         pendingAccessUnit = null
                         pendingRetryCount = 0
                         reassembler.reset()
-                        h264.requireIdr()
-                        decoder.flush()
-                        decoderResets++
                     }
                     status = status.onOrdinaryMediaDatagram()
                     val message = runCatching { reassembler.consume(datagram) }.getOrElse {
@@ -257,6 +255,17 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                                     status = Pocket3VideoStatus.ERROR
                                 } else if (surface == null) {
                                     log("Video decoder configured on retained parking Surface")
+                                }
+                            }
+                            if (!decoder.isConfigured) {
+                                // PEA: after a decoder error the codec was released. The SPS/PPS do
+                                // not change, so no new configuration arrives; rebuild it ourselves.
+                                h264.currentConfiguration()?.let { config ->
+                                    val surface = desiredSurface?.takeIf { it.isValid }
+                                    if (decoder.configure(config, surface)) {
+                                        decoderResets++
+                                        log("Video decoder rebuilt from retained SPS/PPS")
+                                    }
                                 }
                             }
                             parsed.accessUnit?.let { accessUnit ->

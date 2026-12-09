@@ -18,6 +18,13 @@ object JoystickResponse {
     const val NEUTRAL = 1024
     private const val LINEAR_MAX_OFFSET = 330
     private const val PROGRESSIVE_MAX_OFFSET = 550
+    /**
+     * PEA: football needs fast left/right pans. The protocol accepts 363..1685, i.e. +/-661
+     * around neutral, so yaw (left/right) now uses the whole range in both modes.
+     */
+    private const val YAW_MAX_OFFSET = 660
+    private const val YAW_SCALE_LINEAR = YAW_MAX_OFFSET.toFloat() / LINEAR_MAX_OFFSET
+    private const val YAW_SCALE_PROGRESSIVE = YAW_MAX_OFFSET.toFloat() / PROGRESSIVE_MAX_OFFSET
     private const val DEAD_ZONE = 0.06f
 
     fun mapNormalized(
@@ -57,8 +64,9 @@ object JoystickResponse {
             }
         }
 
-        val yaw = (NEUTRAL + outX).roundToInt()
-            .coerceIn(NEUTRAL - PROGRESSIVE_MAX_OFFSET, NEUTRAL + PROGRESSIVE_MAX_OFFSET)
+        val yawScale = if (mode == JoystickResponseMode.LINEAR) YAW_SCALE_LINEAR else YAW_SCALE_PROGRESSIVE
+        val yaw = (NEUTRAL + outX * yawScale).roundToInt()
+            .coerceIn(NEUTRAL - YAW_MAX_OFFSET, NEUTRAL + YAW_MAX_OFFSET)
         // Android Y grows downward; DJI pitch >1024 is UP.
         val pitch = (NEUTRAL - outY).roundToInt()
             .coerceIn(NEUTRAL - PROGRESSIVE_MAX_OFFSET, NEUTRAL + PROGRESSIVE_MAX_OFFSET)

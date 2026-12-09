@@ -22,6 +22,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -77,6 +78,8 @@ class MainActivity : ComponentActivity(), Pocket3ConnectionManager.Listener {
     private lateinit var captureCenterButton: Button
     private lateinit var neutralButton: Button
     private lateinit var copyLogButton: Button
+    private lateinit var peaLiveButton: Button
+    private lateinit var peaRecButton: Button
     private lateinit var cameraStateView: TextView
     private lateinit var recordButton: Button
     private lateinit var videoFormatPolicyView: TextView
@@ -677,6 +680,43 @@ class MainActivity : ComponentActivity(), Pocket3ConnectionManager.Listener {
         }
         controls.addView(recordButton)
 
+        // ---- PEA: live output + in-camera recording ----
+        val peaPrefs = getSharedPreferences("pea", MODE_PRIVATE)
+        PeaLive.log = { appendLog(it) }
+        val peaUrl = EditText(this).apply {
+            setSingleLine(true)
+            setText(peaPrefs.getString("rtmp_url", PeaLive.DEFAULT_URL))
+            hint = "rtmp://IP:1935/live/pocket"
+        }
+        controls.addView(peaUrl)
+        peaLiveButton = Button(this).apply {
+            text = "● EN DIRECT : OFF"
+            setOnClickListener {
+                if (PeaLive.isRunning) {
+                    PeaLive.stop()
+                } else {
+                    val url = peaUrl.text.toString().trim()
+                    peaPrefs.edit().putString("rtmp_url", url).apply()
+                    PeaLive.start(this@MainActivity, url)
+                }
+                refreshPeaButtons()
+            }
+        }
+        controls.addView(peaLiveButton)
+        peaRecButton = Button(this).apply {
+            text = "⏺ REC CAMÉRA"
+            setOnClickListener {
+                val current = session.cameraState().recording
+                if (current == null) {
+                    setStatus("Caméra pas encore prête pour l'enregistrement")
+                } else {
+                    session.camera.setRecording(!current)
+                    setStatus(if (current) "Arrêt de l'enregistrement demandé" else "Enregistrement sur la carte SD demandé")
+                }
+            }
+        }
+        controls.addView(peaRecButton)
+
         copyLogButton = Button(this).apply {
             text = "COPY APP LOG"
             setOnClickListener { copyLog() }
@@ -1098,8 +1138,23 @@ class MainActivity : ComponentActivity(), Pocket3ConnectionManager.Listener {
                 "AU=${state.accessUnitCount} output=${state.decoderOutputFrames} rendered=${state.renderedFrames}\n" +
                 "malformed=${state.malformedPackets} partialDrop=${state.droppedPartialMessages} " +
                 "queueDrop=${state.droppedDatagrams} decoderReset/error=${state.decoderResets}/${state.decoderErrors}" +
+                "\nLIVE: ${PeaLive.status} (${PeaLive.framesSent} images envoyées)" +
                 "\nPEA: fed=${state.fedToDecoder} busy=${state.inputBusy} noCfg=${state.skippedNotConfigured} " +
                 "watchdog=${state.watchdogFlushes} out=${state.outputMode} codec=${state.codecName}"
+        refreshPeaButtons()
+    }
+
+    private fun refreshPeaButtons() {
+        if (::peaLiveButton.isInitialized) {
+            peaLiveButton.text = if (PeaLive.isRunning) "■ ARRÊTER LE DIRECT (${PeaLive.status})" else "● EN DIRECT : OFF"
+        }
+        if (::peaRecButton.isInitialized) {
+            peaRecButton.text = when (session.cameraState().recording) {
+                true -> "■ ARRÊTER REC CAMÉRA (enregistre)"
+                false -> "⏺ REC CAMÉRA"
+                null -> "⏺ REC CAMÉRA (attente caméra)"
+            }
+        }
     }
 
     private fun renderKazePresentation() {

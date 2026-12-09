@@ -271,6 +271,11 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                             null
                         }
                         if (parsed != null) {
+                            if (PeaLive.isRunning) {
+                                parsed.accessUnit?.let { au ->
+                                    h264.currentConfiguration()?.let { config -> PeaLive.offer(config, au) }
+                                }
+                            }
                             if (parsed.configuration != null) {
                                 decoder.release()
                                 decoderResets++

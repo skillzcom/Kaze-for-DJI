@@ -1097,7 +1097,9 @@ class MainActivity : ComponentActivity(), Pocket3ConnectionManager.Listener {
                 "SPS/PPS/IDR=${state.spsCount}/${state.ppsCount}/${state.idrCount} " +
                 "AU=${state.accessUnitCount} output=${state.decoderOutputFrames} rendered=${state.renderedFrames}\n" +
                 "malformed=${state.malformedPackets} partialDrop=${state.droppedPartialMessages} " +
-                "queueDrop=${state.droppedDatagrams} decoderReset/error=${state.decoderResets}/${state.decoderErrors}"
+                "queueDrop=${state.droppedDatagrams} decoderReset/error=${state.decoderResets}/${state.decoderErrors}" +
+                "\nPEA: fed=${state.fedToDecoder} busy=${state.inputBusy} noCfg=${state.skippedNotConfigured} " +
+                "watchdog=${state.watchdogFlushes} out=${state.outputMode} codec=${state.codecName}"
     }
 
     private fun renderKazePresentation() {

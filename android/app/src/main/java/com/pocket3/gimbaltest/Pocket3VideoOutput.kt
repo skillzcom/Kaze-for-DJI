@@ -45,6 +45,13 @@ data class Pocket3VideoState(
     val decoderErrors: Long = 0,
     val width: Int? = null,
     val height: Int? = null,
+    // PEA diagnostics
+    val fedToDecoder: Long = 0,
+    val inputBusy: Long = 0,
+    val watchdogFlushes: Long = 0,
+    val skippedNotConfigured: Long = 0,
+    val outputMode: String = "-",
+    val codecName: String = "-",
 )
 
 /** Bounded media worker and Android MediaCodec coordinator. It never owns a socket. */
@@ -150,6 +157,11 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
         var status = Pocket3VideoStatus.WAITING_FOR_VIDEO
         var pendingAccessUnit: Pocket3H264AccessUnit? = null
         var pendingRetryCount = 0
+        var fedToDecoder = 0L
+        var inputBusy = 0L
+        var watchdogFlushes = 0L
+        var skippedNotConfigured = 0L
+        var lastOutputNs = System.nanoTime()
 
         try {
             while (active.get()) {
@@ -189,6 +201,8 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                         reassembler.reset()
                     } else {
                         val result = decoder.feed(requireNotNull(pendingAccessUnit))
+                        if (result.accepted) fedToDecoder++
+                        if (result.outputFrames > 0) lastOutputNs = System.nanoTime()
                         decoderOutputFrames += result.outputFrames
                         renderedFrames += result.renderedFrames
                         if (result.outputFrames > 0) status = status.onDecoderInputAccepted()
@@ -208,6 +222,17 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                             pendingRetryCount = 0
                         } else {
                             pendingRetryCount++
+                            inputBusy++
+                            if (pendingRetryCount > 150) {
+                                // PEA watchdog: the codec has refused input for ~0.3 s. Something
+                                // downstream stopped consuming pictures; flush to unstick it.
+                                log("Video watchdog: decoder input stuck; flushing codec")
+                                decoder.flush()
+                                watchdogFlushes++
+                                pendingAccessUnit = null
+                                pendingRetryCount = 0
+                                continue
+                            }
                             if (pendingRetryCount == 1) {
                                 log("Video decoder input busy; retaining access unit instead of dropping GOP state")
                             }
@@ -269,8 +294,11 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                                 }
                             }
                             parsed.accessUnit?.let { accessUnit ->
+                                if (!decoder.isConfigured) skippedNotConfigured++
                                 if (decoder.isConfigured) {
                                     val result = decoder.feed(accessUnit)
+                                    if (result.accepted) fedToDecoder++
+                                    if (result.outputFrames > 0) lastOutputNs = System.nanoTime()
                                     decoderOutputFrames += result.outputFrames
                                     renderedFrames += result.renderedFrames
                                     if (result.outputFrames > 0) status = status.onDecoderInputAccepted()
@@ -281,6 +309,7 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                                         decoderResets++
                                         status = Pocket3VideoStatus.ERROR
                                     } else if (!result.accepted) {
+                                        inputBusy++
                                         // Temporary MediaCodec input backpressure is not a stream
                                         // discontinuity. Retain this exact access unit and retry it
                                         // before parsing later pictures. In particular, never throw
@@ -294,6 +323,17 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                             }
                         }
                     }
+                }
+
+                if (decoder.isConfigured && fedToDecoder > 0 &&
+                    System.nanoTime() - lastOutputNs > 1_500_000_000L
+                ) {
+                    log("Video watchdog: no decoded picture for 1.5 s; flushing codec")
+                    decoder.flush()
+                    watchdogFlushes++
+                    pendingAccessUnit = null
+                    pendingRetryCount = 0
+                    lastOutputNs = System.nanoTime()
                 }
 
                 val reassemblyStats = reassembler.stats()
@@ -317,6 +357,12 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
                     decoderErrors = decoderErrors,
                     width = dimensions?.width,
                     height = dimensions?.height,
+                    fedToDecoder = fedToDecoder,
+                    inputBusy = inputBusy,
+                    watchdogFlushes = watchdogFlushes,
+                    skippedNotConfigured = skippedNotConfigured,
+                    outputMode = if (!decoder.isConfigured) "none" else if (decoder.isPresenting) "preview" else "parking",
+                    codecName = decoder.codecName,
                 )
 
                 val now = System.nanoTime()
@@ -354,6 +400,7 @@ private class HardwareAvcDecoder(private val log: (String) -> Unit) {
     var dimensions: Pocket3VideoDimensions? = null
         private set
     val isConfigured: Boolean get() = codec != null
+    val codecName: String get() = runCatching { codec?.name }.getOrNull() ?: "-"
     val isPresenting: Boolean get() = presentationSurface != null && currentOutputSurface === presentationSurface
 
     fun configure(configuration: Pocket3H264DecoderConfiguration, surface: Surface?): Boolean {

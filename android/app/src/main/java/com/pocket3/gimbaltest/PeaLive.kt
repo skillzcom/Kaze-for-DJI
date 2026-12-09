@@ -37,7 +37,7 @@ import kotlin.random.Random
  * explicitly on the cellular network.
  */
 object PeaLive {
-    const val DEFAULT_URL = "rtmp://78.133.86.143:1935/live/pocket"
+    const val DEFAULT_URL = "rtmp://80.77.199.225:1935/live/pocket"
 
     @Volatile var log: (String) -> Unit = {}
     @Volatile var status: String = "OFF"

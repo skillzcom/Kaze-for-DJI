@@ -259,6 +259,10 @@ fun KazeCameraScreen(
                     modifier = if (landscape) Modifier.align(Alignment.CenterEnd)
                     else Modifier.align(Alignment.BottomCenter).padding(bottom = 66.dp),
                 )
+                PeaLiveButton(
+                    modifier = if (landscape) Modifier.align(Alignment.CenterEnd).offset(y = (-96).dp)
+                    else Modifier.align(Alignment.BottomCenter).padding(bottom = 66.dp).offset(x = (-100).dp),
+                )
                 CameraBottomControlBar(
                     state,
                     onDestination = { requested ->
@@ -419,6 +423,65 @@ private fun fittedVideoModifier(width: Dp, height: Dp, aspect: Float, fill: Bool
             Text(symbol, fontSize = 14.sp, color = if (enabled) KazeChrome.Primary else KazeChrome.Disabled)
         }
         Text(label, fontSize = 8.5.sp, maxLines = 1, color = if (enabled) KazeChrome.Primary else KazeChrome.Disabled)
+    }
+}
+
+/** PEA: big LIVE button next to the record button. Sends the Pocket picture to MediaMTX/OBS. */
+@Composable private fun PeaLiveButton(modifier: Modifier) {
+    val context = LocalContext.current
+    var running by remember { mutableStateOf(com.pocket3.gimbaltest.PeaLive.isRunning) }
+    var status by remember { mutableStateOf(com.pocket3.gimbaltest.PeaLive.status) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            running = com.pocket3.gimbaltest.PeaLive.isRunning
+            status = com.pocket3.gimbaltest.PeaLive.status
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    val onAir = running && status == "EN DIRECT"
+    val background = when {
+        onAir -> Color(0xFFFF0000)
+        running -> Color(0xFFE08A00)
+        else -> Color(0xFF2B2B2B)
+    }
+    val shape = RoundedCornerShape(16.dp)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(width = 76.dp, height = 56.dp).clip(shape).background(background)
+                .border(2.5.dp, Color.White, shape)
+                .clickable {
+                    if (com.pocket3.gimbaltest.PeaLive.isRunning) {
+                        com.pocket3.gimbaltest.PeaLive.stop()
+                    } else {
+                        val prefs = context.getSharedPreferences("pea", android.content.Context.MODE_PRIVATE)
+                        val url = prefs.getString("rtmp_url", com.pocket3.gimbaltest.PeaLive.DEFAULT_URL)
+                            ?: com.pocket3.gimbaltest.PeaLive.DEFAULT_URL
+                        com.pocket3.gimbaltest.PeaLive.start(context, url)
+                    }
+                    running = com.pocket3.gimbaltest.PeaLive.isRunning
+                    status = com.pocket3.gimbaltest.PeaLive.status
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(24.dp)) {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(size.width * 0.18f, size.height * 0.08f)
+                    lineTo(size.width * 0.92f, size.height * 0.5f)
+                    lineTo(size.width * 0.18f, size.height * 0.92f)
+                    close()
+                }
+                drawPath(path, Color.White)
+            }
+        }
+        Text(
+            when {
+                onAir -> "EN DIRECT"
+                running -> "CONNEXION…"
+                else -> "LIVE"
+            },
+            fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
+            modifier = Modifier.padding(top = 3.dp),
+        )
     }
 }
 

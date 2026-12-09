@@ -343,6 +343,8 @@ class Pocket3VideoOutput(private val log: (String) -> Unit) {
 
 private data class DecoderFeedResult(val accepted: Boolean, val outputFrames: Int, val renderedFrames: Int, val error: Boolean)
 
+private val SOFTWARE_AVC_DECODERS = listOf("c2.android.avc.decoder", "OMX.google.h264.decoder")
+
 private class HardwareAvcDecoder(private val log: (String) -> Unit) {
     private var codec: MediaCodec? = null
     private var parkingReader: ImageReader? = null
@@ -375,7 +377,15 @@ private class HardwareAvcDecoder(private val log: (String) -> Unit) {
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
                 if (Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }
-            codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).also {
+            // PEA: some phones' hardware AVC decoders (seen on Galaxy A26) accept the Pocket 3
+            // stream but stop producing pictures after the first IDR, because the camera uses
+            // periodic intra refresh instead of regular IDR frames. Google's software decoder
+            // handles that stream fine and 1280x720 is light work for any modern phone.
+            val created = SOFTWARE_AVC_DECODERS.firstNotNullOfOrNull { name ->
+                runCatching { MediaCodec.createByCodecName(name) }.getOrNull()
+            } ?: MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            log("Video decoder: using ${created.name}")
+            codec = created.also {
                 it.configure(format, outputSurface, null, 0)
                 it.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
                 it.start()
